@@ -1,9 +1,9 @@
 import { expect } from "vitest"
 
-import type { Prisma } from "@/src/generated/prisma/client"
+import type { Db } from "@/src/server/authz/authorize"
 import { db } from "@/src/server/db"
 
-export type Tx = Prisma.TransactionClient
+export type Tx = Db
 
 class Rollback extends Error {}
 
@@ -18,7 +18,9 @@ export async function inRolledBackTransaction(fn: (tx: Tx) => Promise<void>) {
         await fn(tx)
         throw new Rollback()
       },
-      { timeout: 20_000, maxWait: 10_000 }
+      // Generous: fixtures issue dozens of statements to a remote database, and
+      // several test files share it at once.
+      { timeout: 90_000, maxWait: 30_000 }
     )
   ).rejects.toBeInstanceOf(Rollback)
 }

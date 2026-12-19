@@ -17,7 +17,8 @@ import {
 } from "@/components/ui/select"
 
 const roles = [
-  { label: "Admin", value: "ADMIN" },
+  { label: "Super admin", value: "SUPER_ADMIN" },
+  { label: "Department admin", value: "DEPARTMENT_ADMIN" },
   { label: "Lecturer", value: "LECTURER" },
   { label: "Student", value: "STUDENT" },
 ]

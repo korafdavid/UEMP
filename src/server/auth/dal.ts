@@ -45,7 +45,7 @@ export async function requireDashboardAccess(path: DashboardPath) {
 
 /**
  * Strict role gate for pages and server actions. Unlike requireDashboardAccess
- * this checks the exact role, so a HOD does not pass an ADMIN check.
+ * this checks the exact role, so a DEPARTMENT_ADMIN does not pass a SUPER_ADMIN check.
  */
 export async function requireRole(...roles: Role[]) {
   const user = await getCurrentUser()

@@ -12,7 +12,9 @@ const CreateUserSchema = z.object({
   lastName: z.string().trim().min(1, { error: "Enter a last name." }),
   email: z.string().trim().toLowerCase().pipe(z.email({ error: "Enter a valid email address." })),
   password: z.string().min(8, { error: "Password must be at least 8 characters." }),
-  role: z.enum(["ADMIN", "LECTURER", "STUDENT"], { error: "Choose a role." }),
+  role: z.enum(["SUPER_ADMIN", "DEPARTMENT_ADMIN", "LECTURER", "STUDENT"], {
+    error: "Choose a role.",
+  }),
 })
 
 export type CreateUserState =
@@ -28,7 +30,7 @@ export async function createUser(
   formData: FormData
 ): Promise<CreateUserState> {
   // Server actions are public endpoints: authorize here, not just on the page.
-  await requireRole("ADMIN")
+  await requireRole("SUPER_ADMIN")
 
   const raw = Object.fromEntries(
     ["firstName", "lastName", "email", "password", "role"].map((k) => [k, formData.get(k) ?? ""])

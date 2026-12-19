@@ -4,7 +4,7 @@ import { requireRole } from "@/src/server/auth/dal"
 import { CreateUserForm } from "./create-user-form"
 
 export default async function Page() {
-  const user = await requireRole("ADMIN")
+  const user = await requireRole("SUPER_ADMIN")
 
   return (
     <DashboardShell user={user} homeUrl="/admin" title="Create User">

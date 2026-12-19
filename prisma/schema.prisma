@@ -8,15 +8,34 @@ datasource db {
   provider = "postgresql"
 }
 
+// Renamed in place from the original ADMIN and HOD values (see the academic
+// structure migration), so existing accounts keep their position:
+//   ADMIN -> SUPER_ADMIN, HOD -> DEPARTMENT_ADMIN.
 enum Role {
   STUDENT
   LECTURER
-  HOD
-  ADMIN
+  DEPARTMENT_ADMIN
+  SUPER_ADMIN
 }
 
-// Identity and access only. Matriculation numbers, departments, programs
-// and lecturer assignments belong in separate academic models.
+enum SemesterStatus {
+  PLANNED
+  ACTIVE
+  CLOSED
+}
+
+enum RequirementType {
+  COMPULSORY
+  ELECTIVE
+}
+
+enum RegistrationStatus {
+  REGISTERED
+  WITHDRAWN
+}
+
+// Identity and access only. Matriculation numbers, programs and departments
+// live on StudentProfile, LecturerProfile and DepartmentAdminAssignment.
 model User {
   id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   // citext makes the unique constraint case-insensitive.
@@ -29,5 +48,339 @@ model User {
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  studentProfile       StudentProfile?
+  lecturerProfile      LecturerProfile?
+  departmentAssignment DepartmentAdminAssignment?
+
   @@map("users")
+}
+
+// ---------------------------------------------------------------------------
+// Permissions
+// ---------------------------------------------------------------------------
+
+model Permission {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code        String   @unique
+  description String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  role         Role
+  permissionId String   @map("permission_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([role, permissionId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+// ---------------------------------------------------------------------------
+// Academic structure
+// ---------------------------------------------------------------------------
+
+model Faculty {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code      String   @unique
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  departments Department[]
+
+  @@map("faculties")
+}
+
+model Department {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  facultyId String   @map("faculty_id") @db.Uuid
+  code      String   @unique
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  faculty        Faculty                     @relation(fields: [facultyId], references: [id], onDelete: Restrict)
+  programs       Program[]
+  courses        Course[]
+  lecturers      LecturerProfile[]
+  administrators DepartmentAdminAssignment[]
+
+  @@index([facultyId])
+  @@map("departments")
+}
+
+// Smallest relationship that scopes a DEPARTMENT_ADMIN: one department per
+// administrator. Without a row the administrator has no access (fail closed).
+model DepartmentAdminAssignment {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String   @unique @map("user_id") @db.Uuid
+  departmentId String   @map("department_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+
+  @@index([departmentId])
+  @@map("department_admin_assignments")
+}
+
+model Program {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  departmentId String   @map("department_id") @db.Uuid
+  code         String   @unique
+  name         String
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  department Department       @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  levels     ProgramLevel[]
+  students   StudentProfile[]
+
+  @@index([departmentId])
+  @@map("programs")
+}
+
+model AcademicLevel {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code      String   @unique
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  programs ProgramLevel[]
+
+  @@map("academic_levels")
+}
+
+model ProgramLevel {
+  programId String   @map("program_id") @db.Uuid
+  levelId   String   @map("level_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  program Program       @relation(fields: [programId], references: [id], onDelete: Restrict)
+  level   AcademicLevel @relation(fields: [levelId], references: [id], onDelete: Restrict)
+
+  enrollments    StudentSemesterEnrollment[]
+  programCourses ProgramCourse[]
+
+  @@id([programId, levelId])
+  @@index([levelId])
+  @@map("program_levels")
+}
+
+model AcademicSession {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String   @unique
+  startsOn  DateTime @map("starts_on") @db.Date
+  endsOn    DateTime @map("ends_on") @db.Date
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  semesters        Semester[]
+  enteringStudents StudentProfile[]
+
+  @@map("academic_sessions")
+}
+
+model Semester {
+  id                   String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sessionId            String         @map("session_id") @db.Uuid
+  number               Int            @db.SmallInt
+  registrationOpensAt  DateTime       @map("registration_opens_at") @db.Timestamptz(3)
+  registrationClosesAt DateTime       @map("registration_closes_at") @db.Timestamptz(3)
+  status               SemesterStatus @default(PLANNED)
+  // Optional registration credit cap. NULL means no limit: the university's
+  // policy is not defined in this project, so it is configured per semester.
+  maxCreditUnits       Int?           @map("max_credit_units")
+  createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  session     AcademicSession             @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  enrollments StudentSemesterEnrollment[]
+  offerings   CourseOffering[]
+
+  @@unique([sessionId, number])
+  @@map("semesters")
+}
+
+// ---------------------------------------------------------------------------
+// People: academic identity kept apart from the login identity in User.
+// Rows are created by administrators, so existing users simply have no
+// profile until one is completed with real values.
+// ---------------------------------------------------------------------------
+
+model StudentProfile {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String   @unique @map("user_id") @db.Uuid
+  matricNumber   String   @unique @map("matric_number")
+  programId      String   @map("program_id") @db.Uuid
+  entrySessionId String   @map("entry_session_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user         User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  program      Program         @relation(fields: [programId], references: [id], onDelete: Restrict)
+  entrySession AcademicSession @relation(fields: [entrySessionId], references: [id], onDelete: Restrict)
+
+  enrollments StudentSemesterEnrollment[]
+
+  @@index([programId])
+  @@index([entrySessionId])
+  @@map("student_profiles")
+}
+
+model LecturerProfile {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String   @unique @map("user_id") @db.Uuid
+  staffNumber  String   @unique @map("staff_number")
+  departmentId String   @map("department_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+
+  courses CourseLecturer[]
+
+  @@index([departmentId])
+  @@map("lecturer_profiles")
+}
+
+// One row per student per semester. Program and level are copied here so
+// history survives promotion or transfer; the composite foreign key ensures
+// the level really belongs to the program.
+model StudentSemesterEnrollment {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  studentId  String   @map("student_id") @db.Uuid
+  semesterId String   @map("semester_id") @db.Uuid
+  programId  String   @map("program_id") @db.Uuid
+  levelId    String   @map("level_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  student      StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  semester     Semester       @relation(fields: [semesterId], references: [id], onDelete: Restrict)
+  programLevel ProgramLevel   @relation(fields: [programId, levelId], references: [programId, levelId], onDelete: Restrict)
+
+  registrations CourseRegistration[]
+
+  @@unique([studentId, semesterId])
+  // Target of the registration table's (enrollment, semester) foreign key.
+  @@unique([id, semesterId])
+  @@index([semesterId])
+  @@index([programId, levelId])
+  @@map("student_semester_enrollments")
+}
+
+// ---------------------------------------------------------------------------
+// Courses, curricula and offerings
+// ---------------------------------------------------------------------------
+
+model Course {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  departmentId String   @map("department_id") @db.Uuid
+  code         String   @unique
+  title        String
+  creditUnits  Int      @map("credit_units")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  department Department       @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  curricula  ProgramCourse[]
+  offerings  CourseOffering[]
+
+  @@index([departmentId])
+  @@map("courses")
+}
+
+model ProgramCourse {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  programId       String          @map("program_id") @db.Uuid
+  courseId        String          @map("course_id") @db.Uuid
+  levelId         String          @map("level_id") @db.Uuid
+  semesterNumber  Int             @map("semester_number") @db.SmallInt
+  requirementType RequirementType @map("requirement_type")
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  programLevel ProgramLevel @relation(fields: [programId, levelId], references: [programId, levelId], onDelete: Restrict)
+  course       Course       @relation(fields: [courseId], references: [id], onDelete: Restrict)
+
+  @@unique([programId, courseId, levelId, semesterNumber])
+  @@index([courseId])
+  @@index([programId, levelId, semesterNumber])
+  @@map("program_courses")
+}
+
+model CourseOffering {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  courseId    String   @map("course_id") @db.Uuid
+  semesterId  String   @map("semester_id") @db.Uuid
+  // Copied from the catalog course when the offering is created and never
+  // changed by later catalog edits.
+  creditUnits Int      @map("credit_units")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  course   Course   @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  semester Semester @relation(fields: [semesterId], references: [id], onDelete: Restrict)
+
+  lecturers     CourseLecturer[]
+  registrations CourseRegistration[]
+
+  @@unique([courseId, semesterId])
+  // Target of the registration table's (offering, semester) foreign key.
+  @@unique([id, semesterId])
+  @@index([semesterId])
+  @@map("course_offerings")
+}
+
+model CourseLecturer {
+  offeringId String   @map("offering_id") @db.Uuid
+  lecturerId String   @map("lecturer_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  offering CourseOffering  @relation(fields: [offeringId], references: [id], onDelete: Restrict)
+  lecturer LecturerProfile @relation(fields: [lecturerId], references: [id], onDelete: Restrict)
+
+  @@id([offeringId, lecturerId])
+  @@index([lecturerId])
+  @@map("course_lecturers")
+}
+
+// ---------------------------------------------------------------------------
+// Registration
+// ---------------------------------------------------------------------------
+
+// semester_id is denormalised on purpose: the two composite foreign keys make
+// Postgres itself reject a registration whose enrollment and offering belong
+// to different semesters.
+model CourseRegistration {
+  id           String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  enrollmentId String             @map("enrollment_id") @db.Uuid
+  offeringId   String             @map("offering_id") @db.Uuid
+  semesterId   String             @map("semester_id") @db.Uuid
+  status       RegistrationStatus @default(REGISTERED)
+  registeredAt DateTime           @default(now()) @map("registered_at") @db.Timestamptz(3)
+  withdrawnAt  DateTime?          @map("withdrawn_at") @db.Timestamptz(3)
+  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  enrollment StudentSemesterEnrollment @relation(fields: [enrollmentId, semesterId], references: [id, semesterId], onDelete: Restrict)
+  offering   CourseOffering            @relation(fields: [offeringId, semesterId], references: [id, semesterId], onDelete: Restrict)
+
+  @@unique([enrollmentId, offeringId])
+  @@index([offeringId, status])
+  @@index([semesterId])
+  @@map("course_registrations")
 }
