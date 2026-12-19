@@ -13,6 +13,7 @@
     "test": "vitest run",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "prisma db seed",
+    "db:seed:demo": "node --conditions=react-server --import tsx prisma/seed-demo.ts",
     "user:create": "node --conditions=react-server --import tsx scripts/create-user.ts"
   },
   "dependencies": {

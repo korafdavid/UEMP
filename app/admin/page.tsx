@@ -1,20 +1,20 @@
 import { ChartAreaInteractive } from "@/components/chart-area-interactive"
 import { DashboardShell } from "@/components/dashboard-shell"
-import { DataTable } from "@/components/data-table"
+import { DirectoryTable } from "@/components/directory-table"
 import { SectionCards } from "@/components/section-cards"
+import { getDirectory } from "@/src/server/academic/directory"
 import { getDashboardStats } from "@/src/server/academic/stats"
 import { requireDashboardAccess } from "@/src/server/auth/dal"
 import { db } from "@/src/server/db"
 import { AppError } from "@/src/server/errors"
 
-import data from "./data.json"
-
 export default async function Page() {
   const user = await requireDashboardAccess("/admin")
 
-  let stats
+  let stats, directory
   try {
-    stats = await getDashboardStats(db, { id: user.id, role: user.role })
+    const actor = { id: user.id, role: user.role }
+    ;[stats, directory] = await Promise.all([getDashboardStats(db, actor), getDirectory(db, actor)])
   } catch (err) {
     // A department admin without a department sees a message, not an error page.
     if (!(err instanceof AppError)) throw err
@@ -32,7 +32,7 @@ export default async function Page() {
         <div className="px-4 lg:px-6">
           <ChartAreaInteractive />
         </div>
-        <DataTable data={data} />
+        <DirectoryTable directory={directory} />
       </div>
     </DashboardShell>
   )
